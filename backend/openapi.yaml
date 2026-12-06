@@ -1,0 +1,103 @@
+openapi: 3.0.3
+info:
+  title: Factory Interlock API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+paths:
+  /health:
+    get:
+      responses:
+        "200": { description: Backend is healthy }
+  /api/junctions:
+    get:
+      responses:
+        "200": { description: Junction list }
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, name]
+              properties:
+                id: { type: string, example: B }
+                name: { type: string, example: Junction B }
+      responses:
+        "201": { description: Junction created }
+        "409": { description: Junction already exists }
+  /api/junctions/{id}/state:
+    get:
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Current junction state }
+        "404": { description: Junction not found }
+  /api/telemetry/events:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_id, event_type, junction_id, vehicle_id, vehicle_type, sequence_no, timestamp, direction]
+              properties:
+                event_id: { type: string, example: arrival-001 }
+                event_type: { type: string, enum: [VEHICLE_ARRIVED, VEHICLE_CLEARED] }
+                junction_id: { type: string, example: A }
+                vehicle_id: { type: string, example: truck-42 }
+                vehicle_type: { type: string, enum: [EMERGENCY, TRUCK, FORKLIFT, EMPLOYEE_VEHICLE] }
+                sequence_no: { type: integer, example: 1 }
+                timestamp: { type: string, format: date-time }
+                direction: { type: string, enum: [NORTH, SOUTH, EAST, WEST] }
+      responses:
+        "200": { description: Accepted, duplicate, or stale }
+        "400": { description: Malformed payload }
+  /api/junctions/{id}/commands:
+    post:
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [type, direction]
+                  properties:
+                    type: { type: string, enum: [MANUAL_GREEN_REQUEST] }
+                    direction: { type: string, enum: [NORTH, SOUTH, EAST, WEST] }
+                - type: object
+                  required: [type]
+                  properties:
+                    type: { type: string, enum: [RETURN_TO_AUTOMATIC] }
+      responses:
+        "200": { description: Command accepted }
+        "409": { description: Emergency or conflicting state prevents command }
+  /api/controller/ack:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [junction_id, status]
+              properties:
+                junction_id: { type: string }
+                command_id: { type: string }
+                status: { type: string, enum: [ACK, NACK, OFFLINE, DELAYED_ACK] }
+      responses:
+        "200": { description: Controller response recorded }
+  /api/junctions/{id}/history:
+    get:
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: event_type, schema: { type: string } }
+        - { in: query, name: direction, schema: { type: string } }
+        - { in: query, name: mode, schema: { type: string } }
+      responses:
+        "200": { description: Immutable filtered audit history }

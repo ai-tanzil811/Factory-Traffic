@@ -1,0 +1,13 @@
+
+> backend@1.0.0 test
+> vitest run
+
+
+ RUN  v5.1.2 C:/Users/Tanzil/Downloads/Factory Traffic/backend
+
+
+ Test Files  2 passed (2)
+      Tests  8 passed (8)
+   Start at  03:08:12
+   Duration  1.82s (tests 53%, import 42%, transform 3%, worker 2%)
+
