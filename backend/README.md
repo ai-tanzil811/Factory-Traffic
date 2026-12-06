@@ -7,8 +7,8 @@ The API is a single-process service composed of Fastify transport, a junction st
 From the repository root:
 
 ```powershell
-npm ci
-npm run dev:api
+pnpm install
+pnpm run dev:api
 ```
 
 The service defaults to `http://localhost:8080` and `backend/data/interlock.db`. `backend/.env.example` documents optional local settings. Production settings are validated at startup and require an absolute durable `DATABASE_PATH`, a 32-byte minimum `API_TOKEN`, and exact HTTPS `CORS_ORIGINS`.
@@ -52,4 +52,4 @@ Desired and actual state remain distinct. Only a matching pending command ID may
 - Audit entries are append-only in the API, but the service does not yet implement archival or retention. Monitor database growth and retain external backups.
 - There is no PLC/field-controller adapter, distributed lease, failover controller, formal safety case, or industrial certification. This service is a simulation, not production control software.
 
-Run domain, persistence, API, and config tests with `npm --prefix backend test`.
+Run domain, persistence, API, and config tests with `npm --prefix backend test`. To save the output to `backend/test-results.log`, run `npm --prefix backend run test:log`.

@@ -48,8 +48,11 @@ pnpm run typecheck
 pnpm test
 pnpm run build
 pnpm run test:api
+pnpm --dir backend run test:log
 node --check "api/[...path].js"
 ```
+
+The backend test log is saved to `backend/test-results.log`.
 
 The API also has a database backup command:
 
