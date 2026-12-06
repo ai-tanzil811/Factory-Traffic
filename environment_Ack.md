@@ -8,7 +8,8 @@
 | Component | Status | Use |
 |---|---|---|
 | Node.js 22 | Installed | Vite UI, Fastify API, build and test commands |
-| npm | Installed | Root and backend package manager |
+| pnpm 10 | Enabled through Corepack | Root Vite app and Figma Make scripts |
+| npm | Installed | Standalone backend package manager |
 | SQLite CLI 3.42.0 | Installed | Local database inspection |
 | `better-sqlite3` | Installed and previously verified with a Node insert/read check | API persistence |
 | MySQL | Not installed and not required | This application uses SQLite |
@@ -33,12 +34,12 @@ The former Next.js frontend was removed. The root Vite application is the only s
 From the repository root, install once and start the API and UI in separate PowerShell terminals:
 
 ```powershell
-npm ci
-npm run dev:api
+pnpm install
+pnpm run dev:api
 ```
 
 ```powershell
-npm run dev
+pnpm run dev
 ```
 
 The API uses port 8080 and `backend/data/interlock.db`; Vite uses port 8443 and proxies API requests. Optional backend environment variables are listed in `backend/.env.example`.

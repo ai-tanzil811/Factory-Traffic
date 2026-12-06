@@ -31,12 +31,12 @@ Copy-Item backend\.env.example backend\.env
 Start the API and UI in separate terminals:
 
 ```powershell
-npm ci
-npm run dev:api
+pnpm install
+pnpm run dev:api
 ```
 
 ```powershell
-npm run dev
+pnpm run dev
 ```
 
 The API listens on port 8080 and stores its local database at `backend/data/interlock.db`. Vite serves the UI on port 8443 and proxies `/api` requests to the API. Open the Vite URL shown in the terminal. The UI does not create a junction as a side effect; use **Junctions → Create junction**.
@@ -44,10 +44,10 @@ The API listens on port 8080 and stores its local database at `backend/data/inte
 ## Verification
 
 ```powershell
-npm run typecheck
-npm test
-npm run build
-npm run test:api
+pnpm run typecheck
+pnpm test
+pnpm run build
+pnpm run test:api
 node --check "api/[...path].js"
 ```
 

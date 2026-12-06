@@ -2,6 +2,7 @@
   "name": "factory-traffic-operator-console",
   "private": true,
   "version": "1.0.0",
+  "packageManager": "pnpm@10.34.3",
   "type": "module",
   "engines": {
     "node": ">=22.18.0 <23"
