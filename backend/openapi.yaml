@@ -53,7 +53,7 @@ paths:
                 timestamp: { type: string, format: date-time }
                 direction: { type: string, enum: [NORTH, SOUTH, EAST, WEST] }
       responses:
-        "200": { description: Accepted, duplicate, or stale }
+        "200": { description: Accepted, duplicate, or stale telemetry }
         "400": { description: Malformed payload }
   /api/junctions/{id}/commands:
     post:
@@ -92,6 +92,7 @@ paths:
                 status: { type: string, enum: [ACK, NACK, OFFLINE, DELAYED_ACK] }
       responses:
         "200": { description: Controller response recorded }
+        "409": { description: Stale command acknowledgement ignored }
   /api/junctions/{id}/history:
     get:
       parameters:

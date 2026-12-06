@@ -20,6 +20,8 @@ npm run dev
 
 Open http://localhost:3000. The frontend connects to http://localhost:8080. Change `NEXT_PUBLIC_API_BASE_URL` in `frontend/.env.local` only if you change the API port. SQLite creates `backend/data/interlock.db` automatically.
 
+To inspect stored data in DB Browser for SQLite, open `backend/data/interlock.db`.
+
 ## Operator workflow
 
 1. Select the default Junction A or create another junction.

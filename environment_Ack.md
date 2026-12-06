@@ -55,6 +55,8 @@ The assessment stack will be built with:
 | **npm 10.9.3** | ✅ Present | Primary package manager |
 | **Git 2.39.1** | ✅ Present | Init repo, commit, push |
 | **SQLite 3.42.0** | ✅ Present | Persistence layer |
+| **better-sqlite3 (Node)** | ✅ Verified | Native Node SQLite insert/read check passed |
+| **MySQL** | ❌ Not installed; not required | This project uses local SQLite |
 | **Python 3.11.7 (MSYS2)** | ⚠️ Present, non-standard | **Do not use** — MSYS2 toolchain breaks native extensions |
 | **pip 26.1.2 (MSYS2)** | ⚠️ Tied to MSYS2 Python | Not used |
 | **pnpm** | ❌ Missing | Ignore — `npm` is sufficient |
@@ -80,9 +82,9 @@ If a Python backend is ever needed:
 
 ---
 
-## 6. Pre-Flight Checks (to run before scaffolding)
+## 6. Pre-Flight Checks
 
-### 6.1 Verify `better-sqlite3` works with the local Node build
+### 6.1 Verify `better-sqlite3` works with the local Node build — PASS
 
 ```powershell
 mkdir backend
@@ -205,6 +207,7 @@ The following are **not** installed and **not** required:
 
 - `pnpm` — `npm` covers this project.
 - `docker` / `docker-compose` — unnecessary with SQLite.
+- `MySQL` — not used; the app persists to SQLite.
 - `psql` / PostgreSQL server — not used.
 - MSYS2-based Python toolchain — bypassed by choosing Node backend.
 
@@ -218,6 +221,8 @@ Node.js:         v22.18.0 (LTS)         ✅
 npm:             10.9.3                 ✅
 Git:             2.39.1.windows.1       ✅
 SQLite CLI:      3.42.0                 ✅
+better-sqlite3:  installed; test passed ✅
+MySQL:           not installed          —   (not required)
 Python:          3.11.7 (MSYS2 ucrt64)  ⚠️  (not used)
 pnpm:            not installed          —   (not required)
 Docker:          not installed          —   (not required)
