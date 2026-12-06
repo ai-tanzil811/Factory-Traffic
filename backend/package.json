@@ -10,7 +10,7 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "test": "vitest run",
-    "test:log": "vitest run --reporter=verbose 2>&1 | tee test-results.log"
+    "test:log": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\test-log.ps1"
   },
   "keywords": [],
   "author": "",

@@ -25,20 +25,51 @@ describe("junction domain safety", () => {
     expect(junction.queues.EAST).toHaveLength(0);
   });
 
-  it("runs manual green through yellow and all red", () => {
+  it("requires controller ACKs through yellow, all red, and green", () => {
     const junction = JunctionDomain.create({ id: "A", name: "Junction A" });
     const domain = new JunctionDomain(junction);
+    const initialActual = { ...junction.actual_state };
     domain.manualGreen("EAST");
     expect(junction.mode).toBe("MANUAL");
     expect(junction.transition_phase).toBe("YELLOW");
-    expect(junction.phase_ends_at).toBeGreaterThan(Date.now());
+    expect(junction.actual_state).toEqual(initialActual);
 
+    let command = junction.pending_controller_command;
+    domain.controllerResponse("ACK", command.command_id);
+    expect(junction.actual_state).toEqual(redAll());
     domain.advanceTransition(Date.now() + 5001);
     expect(junction.transition_phase).toBe("ALL_RED");
+    command = junction.pending_controller_command;
+    domain.controllerResponse("ACK", command.command_id);
     domain.advanceTransition(Date.now() + 8000);
+    command = junction.pending_controller_command;
+    domain.controllerResponse("ACK", command.command_id);
     expect(junction.transition_phase).toBe("GREEN");
+    expect(junction.actual_state.EAST).toBe("GREEN");
+    expect(junction.actual_state.WEST).toBe("GREEN");
     expect(junction.desired_state.EAST).toBe("GREEN");
     expect(junction.desired_state.WEST).toBe("GREEN");
+  });
+
+  it("ignores stale controller acknowledgements", () => {
+    const junction = JunctionDomain.create({ id: "A", name: "Junction A" });
+    const domain = new JunctionDomain(junction);
+    domain.manualGreen("EAST");
+    const before = { ...junction.actual_state };
+    expect(domain.controllerResponse("ACK", "not-current").status).toBe("stale");
+    expect(junction.actual_state).toEqual(before);
+  });
+
+  it("only resumes automatic mode after an all-red fail-safe acknowledgement", () => {
+    const junction = JunctionDomain.create({ id: "A", name: "Junction A" });
+    const domain = new JunctionDomain(junction);
+    junction.mode = "FAIL_SAFE";
+    junction.actual_state = { ...redAll() };
+    junction.controller_status = "ONLINE";
+    expect(() => domain.returnToAutomatic()).not.toThrow();
+    expect(junction.mode).toBe("AUTOMATIC");
+    expect(junction.pending_axis).toBe("NORTH_SOUTH");
+    expect(junction.phase_ends_at).toBeGreaterThan(Date.now());
   });
 
   it("allows emergency preemption and controller failures enter degraded states", () => {
@@ -47,7 +78,7 @@ describe("junction domain safety", () => {
     domain.manualGreen("EAST");
     domain.requestEmergency("NORTH");
     expect(junction.mode).toBe("EMERGENCY");
-    domain.controllerResponse("OFFLINE");
+    domain.controllerResponse("OFFLINE", junction.pending_controller_command.command_id);
     expect(junction.mode).toBe("FAIL_SAFE");
   });
 });

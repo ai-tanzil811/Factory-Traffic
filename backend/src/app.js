@@ -1,13 +1,19 @@
 const Fastify = require("fastify");
-const { JunctionDomain, DIRECTIONS } = require("./domain");
+const { randomUUID } = require("node:crypto");
+const { JunctionDomain, DIRECTIONS, VEHICLE_PRIORITY, redAll } = require("./domain");
 const { openDatabase } = require("./database");
+
+const EVENT_TYPES = ["VEHICLE_ARRIVED", "VEHICLE_CLEARED"];
+const CONTROLLER_STATUSES = ["ACK", "NACK", "OFFLINE", "DELAYED_ACK"];
 
 function createApp({ filename = undefined, logger = false } = {}) {
   const app = Fastify({ logger });
   const db = openDatabase(filename);
   const junctions = new Map();
+  const allowedOrigin = process.env.CORS_ORIGIN || "http://localhost:3000";
 
   function persist(junction) {
+    junction.updated_at = Date.now();
     junction.version += 1;
     db.prepare(`
       INSERT INTO junctions (id, name, state_json, version, updated_at)
@@ -15,7 +21,7 @@ function createApp({ filename = undefined, logger = false } = {}) {
       ON CONFLICT(id) DO UPDATE SET
         name=excluded.name, state_json=excluded.state_json,
         version=excluded.version, updated_at=excluded.updated_at
-    `).run(junction.id, junction.name, JSON.stringify(junction), junction.version, Date.now());
+    `).run(junction.id, junction.name, JSON.stringify(junction), junction.version, junction.updated_at);
   }
 
   function audit(junctionId, entry) {
@@ -35,27 +41,36 @@ function createApp({ filename = undefined, logger = false } = {}) {
 
   function loadJunction(row) {
     const state = JSON.parse(row.state_json);
-    if (state.transition_phase && state.transition_phase !== "GREEN") {
+    if (state.transition_phase !== "GREEN") {
       state.transition_phase = "ALL_RED";
       state.phase_ends_at = null;
       state.pending_axis = null;
+      state.pending_controller_command = null;
       state.mode = "FAIL_SAFE";
       state.controller_status = "DEGRADED";
-      state.desired_state = { NORTH: "RED", SOUTH: "RED", EAST: "RED", WEST: "RED" };
+      state.desired_state = redAll();
+      const now = Date.now();
+      state.pending_controller_command = {
+        command_id: randomUUID(),
+        desired_state: { ...state.desired_state },
+        issued_at: now,
+        timeout_at: now + 30000
+      };
       audit(row.id, {
         event_type: "CRASH_RECOVERY",
         mode: "FAIL_SAFE",
         desired_state: state.desired_state,
         actual_state: state.actual_state,
-        reason: "Restored state was interrupted; fail-safe ALL_RED applied"
+        reason: "Interrupted transition restored with an ALL_RED request"
       });
+      state.version += 1;
+      db.prepare("UPDATE junctions SET state_json=?, version=?, updated_at=? WHERE id=?")
+        .run(JSON.stringify(state), state.version, Date.now(), row.id);
     }
     junctions.set(row.id, state);
   }
 
-  for (const row of db.prepare("SELECT id, name, state_json FROM junctions").all()) {
-    loadJunction(row);
-  }
+  for (const row of db.prepare("SELECT id, name, state_json FROM junctions").all()) loadJunction(row);
 
   function getJunction(id) {
     const junction = junctions.get(id);
@@ -67,10 +82,39 @@ function createApp({ filename = undefined, logger = false } = {}) {
     return junction;
   }
 
+  function validateTelemetry(event) {
+    if (!event || typeof event !== "object" || Array.isArray(event)) return "A JSON object is required";
+    const required = ["event_id", "event_type", "junction_id", "vehicle_id", "vehicle_type", "sequence_no", "timestamp", "direction"];
+    const missing = required.filter(key => event[key] === undefined || event[key] === "");
+    if (missing.length) return `Missing fields: ${missing.join(", ")}`;
+    if (["event_id", "junction_id", "vehicle_id"].some(key => typeof event[key] !== "string" || !event[key].trim())) {
+      return "event_id, junction_id, and vehicle_id must be non-empty strings";
+    }
+    if (!EVENT_TYPES.includes(event.event_type)) return "Invalid event_type";
+    if (!DIRECTIONS.includes(event.direction)) return "Invalid direction";
+    if (!Object.prototype.hasOwnProperty.call(VEHICLE_PRIORITY, event.vehicle_type)) return "Invalid vehicle_type";
+    if (!Number.isSafeInteger(event.sequence_no) || event.sequence_no < 0) return "sequence_no must be a non-negative integer";
+    if (typeof event.timestamp !== "string" || Number.isNaN(Date.parse(event.timestamp))) return "timestamp must be a valid date-time";
+    return null;
+  }
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.headers.origin === allowedOrigin) {
+      reply.header("access-control-allow-origin", allowedOrigin);
+      reply.header("access-control-allow-methods", "GET, POST, OPTIONS");
+      reply.header("access-control-allow-headers", "Content-Type");
+      reply.header("vary", "Origin");
+    }
+    if (request.method === "OPTIONS") {
+      reply.code(204).send();
+    }
+  });
+
   app.setErrorHandler((error, request, reply) => {
+    request.log.error(error);
     reply.status(error.statusCode || 500).send({
       error: error.statusCode ? "RequestError" : "InternalError",
-      message: error.message,
+      message: error.statusCode ? error.message : "An unexpected server error occurred",
       statusCode: error.statusCode || 500
     });
   });
@@ -84,18 +128,19 @@ function createApp({ filename = undefined, logger = false } = {}) {
 
   app.post("/api/junctions", async (request, reply) => {
     const { id, name } = request.body || {};
-    if (!id || !name) {
+    if (typeof id !== "string" || !id.trim() || typeof name !== "string" || !name.trim()) {
       reply.code(400);
-      return { error: "ValidationError", message: "id and name are required", statusCode: 400 };
+      return { error: "ValidationError", message: "id and name are required strings", statusCode: 400 };
     }
-    if (junctions.has(id)) {
+    if (junctions.has(id.trim())) {
       reply.code(409);
       return { error: "Conflict", message: "Junction already exists", statusCode: 409 };
     }
-    const junction = JunctionDomain.create({ id, name });
-    junctions.set(id, junction);
+    const junction = JunctionDomain.create({ id: id.trim(), name: name.trim() });
+    junction.phase_ends_at = Date.now() + 2000;
+    junctions.set(junction.id, junction);
     persist(junction);
-    audit(id, { event_type: "JUNCTION_CREATED", mode: junction.mode, reason: "Junction initialized" });
+    audit(junction.id, { event_type: "JUNCTION_CREATED", mode: junction.mode, reason: "Junction initialized in ALL_RED" });
     return reply.code(201).send(junction);
   });
 
@@ -103,50 +148,75 @@ function createApp({ filename = undefined, logger = false } = {}) {
 
   app.post("/api/telemetry/events", async (request, reply) => {
     const event = request.body;
-    const required = ["event_id", "junction_id", "vehicle_id", "vehicle_type", "sequence_no", "timestamp", "direction"];
-    const missing = required.filter(key => event?.[key] === undefined);
-    if (missing.length) {
+    const validationError = validateTelemetry(event);
+    if (validationError) {
+      if (typeof event?.junction_id === "string" && junctions.has(event.junction_id)) {
+        const junction = getJunction(event.junction_id);
+        audit(junction.id, {
+          event_type: "EVENT_REJECTED",
+          direction: DIRECTIONS.includes(event.direction) ? event.direction : null,
+          mode: junction.mode,
+          reason: validationError,
+          payload: event
+        });
+      }
       reply.code(400);
-      return { error: "ValidationError", message: `Missing fields: ${missing.join(", ")}`, statusCode: 400 };
-    }
-    if (!DIRECTIONS.includes(event.direction)) {
-      reply.code(400);
-      return { error: "ValidationError", message: "Invalid direction", statusCode: 400 };
+      return { error: "ValidationError", message: validationError, statusCode: 400 };
     }
     const junction = getJunction(event.junction_id);
     const duplicate = db.prepare(
-      "SELECT status, payload_json FROM processed_events WHERE junction_id=? AND event_id=?"
+      "SELECT status FROM processed_events WHERE junction_id=? AND event_id=?"
     ).get(junction.id, event.event_id);
     if (duplicate) {
-      return reply.code(200).send({ status: "duplicate", event_id: event.event_id });
+      audit(junction.id, {
+        event_type: "EVENT_DUPLICATE",
+        direction: event.direction,
+        mode: junction.mode,
+        reason: "Previously processed event_id ignored",
+        payload: event
+      });
+      return { status: "duplicate", event_id: event.event_id };
+    }
+
+    const previous = junction.processed_sequence[event.direction] ?? 0;
+    if (event.sequence_no < previous) {
+      db.transaction(() => {
+        db.prepare(
+          "INSERT INTO processed_events (junction_id,event_id,status,payload_json,timestamp) VALUES (?,?,?,?,?)"
+        ).run(junction.id, event.event_id, "stale", JSON.stringify(event), Date.now());
+        audit(junction.id, {
+          event_type: "EVENT_STALE",
+          direction: event.direction,
+          mode: junction.mode,
+          reason: "Out-of-order sequence number",
+          payload: event
+        });
+      })();
+      return { status: "stale", event_id: event.event_id };
     }
 
     const domain = new JunctionDomain(junction);
-    const stale = domain._checkEvent(event);
-    if (stale) {
+    const fromMode = junction.mode;
+    const outcome = event.event_type === "VEHICLE_ARRIVED"
+      ? domain.addArrival(event) : domain.clearVehicle(event);
+    db.transaction(() => {
       db.prepare(
         "INSERT INTO processed_events (junction_id,event_id,status,payload_json,timestamp) VALUES (?,?,?,?,?)"
-      ).run(junction.id, event.event_id, "stale", JSON.stringify(event), Date.now());
-      audit(junction.id, { event_type: "EVENT_STALE", direction: event.direction, mode: junction.mode,
-        reason: "Out-of-order sequence number", payload: event });
-      return reply.code(200).send({ status: "stale", event_id: event.event_id });
-    }
-
-    if (event.event_type === "VEHICLE_ARRIVED") domain.addArrival(event);
-    else if (event.event_type === "VEHICLE_CLEARED") domain.clearVehicle(event);
-    else {
-      reply.code(400);
-      return { error: "ValidationError", message: "Invalid event_type", statusCode: 400 };
-    }
-
-    db.prepare(
-      "INSERT INTO processed_events (junction_id,event_id,status,payload_json,timestamp) VALUES (?,?,?,?,?)"
-    ).run(junction.id, event.event_id, "accepted", JSON.stringify(event), Date.now());
-    persist(junction);
-    audit(junction.id, { event_type: event.event_type, direction: event.direction, mode: junction.mode,
-      desired_state: junction.desired_state, actual_state: junction.actual_state,
-      reason: "Telemetry accepted", payload: event });
-    return { status: "accepted", event_id: event.event_id, state: junction };
+      ).run(junction.id, event.event_id, outcome.status, JSON.stringify(event), Date.now());
+      persist(junction);
+      audit(junction.id, {
+        event_type: event.event_type,
+        direction: event.direction,
+        mode: junction.mode,
+        from_state: fromMode,
+        to_state: junction.mode,
+        desired_state: junction.desired_state,
+        actual_state: junction.actual_state,
+        reason: "Telemetry accepted",
+        payload: event
+      });
+    })();
+    return { status: outcome.status, event_id: event.event_id, state: junction };
   });
 
   app.post("/api/junctions/:id/commands", async (request, reply) => {
@@ -166,26 +236,40 @@ function createApp({ filename = undefined, logger = false } = {}) {
       domain.manualGreen(command.direction);
     }
     persist(junction);
-    audit(junction.id, { event_type: "COMMAND", direction: command.direction ?? null, mode: junction.mode,
-      desired_state: junction.desired_state, actual_state: junction.actual_state,
-      reason: command.type, payload: command });
+    audit(junction.id, {
+      event_type: "COMMAND",
+      direction: command.direction ?? null,
+      mode: junction.mode,
+      desired_state: junction.desired_state,
+      actual_state: junction.actual_state,
+      reason: command.type,
+      payload: command
+    });
     return { status: "accepted", state: junction };
   });
 
   app.post("/api/controller/ack", async (request, reply) => {
     const { junction_id, status, command_id } = request.body || {};
-    if (!junction_id || !["ACK", "NACK", "OFFLINE", "DELAYED_ACK"].includes(status)) {
+    if (!junction_id || !CONTROLLER_STATUSES.includes(status) || typeof command_id !== "string") {
       reply.code(400);
-      return { error: "ValidationError", message: "junction_id and valid status are required", statusCode: 400 };
+      return { error: "ValidationError", message: "junction_id, command_id and valid status are required", statusCode: 400 };
     }
     const junction = getJunction(junction_id);
-    const domain = new JunctionDomain(junction);
-    domain.controllerResponse(status);
+    const result = new JunctionDomain(junction).controllerResponse(status, command_id);
     persist(junction);
-    audit(junction.id, { event_type: "CONTROLLER_RESPONSE", mode: junction.mode,
-      desired_state: junction.desired_state, actual_state: junction.actual_state,
-      reason: status, payload: { command_id } });
-    return { status: "accepted", state: junction };
+    audit(junction.id, {
+      event_type: "CONTROLLER_RESPONSE",
+      mode: junction.mode,
+      desired_state: junction.desired_state,
+      actual_state: junction.actual_state,
+      reason: status === "ACK" && result.status === "stale" ? "STALE_ACK_IGNORED" : status,
+      payload: { command_id }
+    });
+    if (result.status === "stale") {
+      reply.code(409);
+      return { error: "StaleControllerResponse", message: result.message, statusCode: 409 };
+    }
+    return { ...result, state: junction };
   });
 
   app.get("/api/junctions/:id/history", async request => {
@@ -198,10 +282,9 @@ function createApp({ filename = undefined, logger = false } = {}) {
         params.push(request.query[key]);
       }
     }
-    params.push(Number(request.query.limit) || 100);
+    params.push(Math.max(1, Math.min(Number(request.query.limit) || 100, 500)));
     const rows = db.prepare(
-      `SELECT * FROM audit_log WHERE ${clauses.join(" AND ")}
-       ORDER BY id DESC LIMIT ?`
+      `SELECT * FROM audit_log WHERE ${clauses.join(" AND ")} ORDER BY id DESC LIMIT ?`
     ).all(...params);
     return { history: rows.map(row => ({
       ...row,
@@ -211,19 +294,44 @@ function createApp({ filename = undefined, logger = false } = {}) {
     })) };
   });
 
-  setInterval(() => {
+  const worker = setInterval(() => {
+    const now = Date.now();
     for (const junction of junctions.values()) {
       const domain = new JunctionDomain(junction);
-      if (domain.advanceTransition()) {
+      if (junction.pending_controller_command?.timeout_at <= now) {
+        domain.controllerResponse("OFFLINE", junction.pending_controller_command.command_id);
         persist(junction);
-        audit(junction.id, { event_type: "TRANSITION_COMPLETED", mode: junction.mode,
-          desired_state: junction.desired_state, actual_state: junction.actual_state,
-          reason: junction.transition_phase });
+        audit(junction.id, {
+          event_type: "CONTROLLER_TIMEOUT",
+          mode: junction.mode,
+          desired_state: junction.desired_state,
+          actual_state: junction.actual_state,
+          reason: "Controller did not acknowledge within 30 seconds"
+        });
       }
+      if (junction.mode === "MANUAL" && junction.manual_expires_at <= now) {
+        domain.returnToAutomatic();
+        persist(junction);
+        audit(junction.id, { event_type: "MANUAL_EXPIRED", mode: junction.mode, reason: "60-second manual override expired" });
+      }
+      if (domain.advanceTransition(now)) {
+        persist(junction);
+        audit(junction.id, {
+          event_type: "TRANSITION_PHASE",
+          mode: junction.mode,
+          desired_state: junction.desired_state,
+          actual_state: junction.actual_state,
+          reason: junction.transition_phase
+        });
+      }
+      domain.schedule(now);
     }
   }, 250).unref();
 
-  app.addHook("onClose", async () => db.close());
+  app.addHook("onClose", async () => {
+    clearInterval(worker);
+    db.close();
+  });
   return app;
 }
 

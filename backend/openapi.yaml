@@ -85,10 +85,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [junction_id, status]
+              required: [junction_id, status, command_id]
               properties:
                 junction_id: { type: string }
-                command_id: { type: string }
+                command_id: { type: string, description: Must match the current pending command }
                 status: { type: string, enum: [ACK, NACK, OFFLINE, DELAYED_ACK] }
       responses:
         "200": { description: Controller response recorded }

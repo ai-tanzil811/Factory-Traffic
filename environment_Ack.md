@@ -41,7 +41,7 @@ The assessment stack will be built with:
 |-----------|-------------------------------------|-------------------------------------------------|
 | Backend   | **Node 22 + Fastify**               | Node 22 LTS already installed                   |
 | Database  | **SQLite via `better-sqlite3`**     | CLI already present; no server; persists to disk |
-| Frontend  | **Next.js 15** (React + TypeScript) | Same Node runtime                               |
+| Frontend  | **Next.js 16** (React + TypeScript) | Patched stable release; Node 22 supported       |
 | Real-time | **SSE** (polling fallback)          | Simplest with Fastify                           |
 | Controller sim | In-process worker + `setTimeout` | No `sleep()` — satisfies non-blocking rule    |
 
@@ -109,6 +109,8 @@ node test-sqlite.js
 ```
 
 **Expected:** `[ { id: 1, msg: 'hello' } ]`
+
+**Executed:** PASS. The package loaded with the local Node 22 runtime and inserted/read a SQLite row. The backend's Vitest suite also exercises the native binding.
 
 This is the single highest-risk check on this machine — if it passes, persistence is proven to work end-to-end.
 
@@ -221,6 +223,6 @@ pnpm:            not installed          —   (not required)
 Docker:          not installed          —   (not required)
 psql:            not installed          —   (not required)
 
-Stack decision:  Node 22 + Fastify + SQLite + Next.js
-Status:          READY TO BUILD
+Stack decision:  Node 22 + Fastify + SQLite + Next.js 16
+Status:          Implemented; backend tests and frontend checks pass
 ```

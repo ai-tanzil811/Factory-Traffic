@@ -8,18 +8,22 @@ The domain engine owns signal invariants and never exposes raw signal writes.
 
 ## Scheduling and State Machine
 
-Queued vehicle priority is:
+Candidate axes are scored using queue size, vehicle priority, wait time, and starvation protection:
+
+`score = 10 * queue_size + priority + wait_seconds + max(0, wait_seconds - 60) * 20`
+
+Priority weights are:
 
 - EMERGENCY: 1000
 - TRUCK: 100
 - FORKLIFT: 50
 - EMPLOYEE_VEHICLE: 10
 
-The implemented scheduling pressure is queue size plus the priority of the emergency or manual direction. The transition sequence is:
+The scheduler selects the highest scoring axis when automatic mode is active. The transition sequence is:
 
 `GREEN -> YELLOW (5 seconds) -> ALL_RED (2 seconds) -> GREEN`
 
-The state machine rejects conflicting greens and represents desired and actual signals separately. An ACK copies desired state to actual state. NACK or OFFLINE enters DEGRADED or FAIL_SAFE.
+The state machine rejects conflicting greens and represents desired and actual signals separately. Each controller command has a unique ID; only an ACK matching the current pending command copies its desired state to actual state. NACK, OFFLINE, or a 30-second timeout enters DEGRADED or FAIL_SAFE and requests all-red. Transition timers begin after the controller ACKs each phase.
 
 ## Crash Recovery Protocol
 
@@ -46,11 +50,10 @@ Completed:
 - Crash recovery to ALL_RED/FAIL_SAFE
 - Domain and API tests
 
-Next:
-- Server-sent live updates
-- Frontend operator console
-- OpenAPI UI
-- Delayed ACK matching and pending controller command table
+Partial / next:
+- The operator UI polls every two seconds; SSE is not implemented.
+- Delayed ACK remains pending and can be acknowledged later from the UI.
+- No OpenAPI UI is bundled; use `openapi.yaml` with Swagger Editor.
 
 ## AI and Tool Usage
 
