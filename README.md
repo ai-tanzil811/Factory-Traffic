@@ -54,10 +54,11 @@ node --check "api/[...path].js"
 
 The backend test log is saved to `backend/test-results.log`.
 
-The API also has a database backup command:
+The API also has database backup and restore commands (and corresponding `/api/system/backup` and `/api/system/restore` endpoints in the operator console):
 
 ```powershell
 npm --prefix backend run db:backup -- backend\data\interlock.db backups\interlock-backup.db
+npm --prefix backend run db:restore -- backups\interlock-backup.db backend\data\interlock.db
 ```
 
 The destination must not already exist. Store backups outside the service volume and test restoration regularly.

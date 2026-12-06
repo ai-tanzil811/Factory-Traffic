@@ -7,7 +7,7 @@ import databaseModule from "../src/database.js";
 import backupModule from "../src/backup.js";
 
 const { openDatabase } = databaseModule;
-const { createBackup } = backupModule;
+const { createBackup, restoreBackup, validateBackupFile } = backupModule;
 
 describe("SQLite persistence operations", () => {
   let directory;
@@ -24,10 +24,26 @@ describe("SQLite persistence operations", () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  it("creates a consistent online backup and refuses to overwrite an existing file", async () => {
+  it("enables WAL mode, NORMAL synchronous, foreign keys, and busy_timeout", () => {
     const db = openDatabase(source);
+    expect(String(db.pragma("journal_mode", { simple: true })).toLowerCase()).toBe("wal");
+    expect(db.pragma("synchronous", { simple: true })).toBe(1);
+    expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
+    expect(db.pragma("busy_timeout", { simple: true })).toBe(5000);
+    db.close();
+  });
+
+  it("creates a consistent online backup, validates it, and restores cleanly", async () => {
+    const db = openDatabase(source);
+    const validState = {
+      id: "A",
+      name: "Junction A",
+      mode: "AUTOMATIC",
+      desired_state: { NORTH: "RED", SOUTH: "RED", EAST: "RED", WEST: "RED" },
+      actual_state: { NORTH: "RED", SOUTH: "RED", EAST: "RED", WEST: "RED" }
+    };
     db.prepare("INSERT INTO junctions (id, name, state_json, version, updated_at) VALUES (?, ?, ?, ?, ?)")
-      .run("A", "Junction A", JSON.stringify({ mode: "AUTOMATIC" }), 1, Date.now());
+      .run("A", "Junction A", JSON.stringify(validState), 1, Date.now());
     db.close();
 
     await expect(createBackup(source, destination)).resolves.toBe(destination);
@@ -37,5 +53,13 @@ describe("SQLite persistence operations", () => {
     backup.close();
     await expect(createBackup(source, destination)).rejects.toThrow("already exists");
     await expect(createBackup(source, source)).rejects.toThrow("must differ");
+
+    const restoredTarget = path.join(directory, "restored.db");
+    const restored = await restoreBackup(destination, restoredTarget);
+    expect(restored.junctionCount).toBe(1);
+
+    const invalidFile = path.join(directory, "not-sqlite.db");
+    fs.writeFileSync(invalidFile, "not a sqlite file ".repeat(20));
+    expect(() => validateBackupFile(invalidFile)).toThrow("not a valid SQLite");
   });
 });

@@ -122,8 +122,34 @@ paths:
         - { in: query, name: event_type, schema: { type: string } }
         - { in: query, name: direction, schema: { type: string } }
         - { in: query, name: mode, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 500 } }
       responses:
         "200": { description: Immutable filtered audit history }
+        "401": { description: Service token required }
+  /api/system/backup:
+    get:
+      responses:
+        "200":
+          description: Consistent SQLite online backup snapshot (.db)
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { description: Service token required }
+  /api/system/restore:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data_base64]
+              properties:
+                filename: { type: string }
+                data_base64: { type: string, format: byte }
+      responses:
+        "200": { description: Backup validated and restored }
+        "400": { description: Invalid SQLite backup file }
         "401": { description: Service token required }
 components:
   securitySchemes:

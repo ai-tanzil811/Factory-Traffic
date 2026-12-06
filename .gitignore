@@ -5,13 +5,13 @@ coverage/
 *.db-shm
 *.db-wal
 !.gitkeep
+.env*
 !.env.example
 !backend/.env.example
 .vercel/
 dist/
 build/
 .cache/
-.env*
 .vite/
 vite.config.*.timestamp-*
 *.tsbuildinfo

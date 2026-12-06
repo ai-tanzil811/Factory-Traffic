@@ -119,10 +119,10 @@ describe("Factory interlock API", () => {
     expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:8443");
   });
 
-  it("reports database readiness and protects API routes with the service token", async () => {
+  it("reports database and worker readiness and protects API routes with the service token", async () => {
     const readiness = await app.inject({ method: "GET", url: "/health/ready" });
     expect(readiness.statusCode).toBe(200);
-    expect(readiness.json().status).toBe("ready");
+    expect(readiness.json()).toMatchObject({ status: "ready", db: "ok", worker: "ok" });
 
     await app.close();
     app = createApp({ filename: dbFile, apiToken: "a".repeat(40) });
@@ -130,12 +130,53 @@ describe("Factory interlock API", () => {
 
     const unauthorized = await app.inject({ method: "GET", url: "/api/junctions" });
     expect(unauthorized.statusCode).toBe(401);
+    expect(unauthorized.headers["cache-control"]).toContain("no-store");
     const authorized = await app.inject({
       method: "GET",
       url: "/api/junctions",
       headers: { authorization: `Bearer ${"a".repeat(40)}` }
     });
     expect(authorized.statusCode).toBe(200);
+  });
+
+  it("downloads a consistent SQLite backup, rejects corrupt restores, and restores valid backups", async () => {
+    await app.inject({ method: "POST", url: "/api/junctions", payload: { id: "A", name: "Junction A" } });
+    const backupResponse = await app.inject({ method: "GET", url: "/api/system/backup" });
+    expect(backupResponse.statusCode).toBe(200);
+    expect(backupResponse.headers["content-type"]).toBe("application/octet-stream");
+    expect(backupResponse.rawPayload.subarray(0, 15).toString("ascii")).toBe("SQLite format 3");
+
+    await app.inject({ method: "POST", url: "/api/junctions", payload: { id: "B", name: "Junction B" } });
+    let list = await app.inject({ method: "GET", url: "/api/junctions" });
+    expect(list.json().junctions).toHaveLength(2);
+
+    const invalidRestore = await app.inject({
+      method: "POST",
+      url: "/api/system/restore",
+      payload: { filename: "bad.db", data_base64: Buffer.from("corrupt data ".repeat(20)).toString("base64") }
+    });
+    expect(invalidRestore.statusCode).toBe(400);
+
+    const validRestore = await app.inject({
+      method: "POST",
+      url: "/api/system/restore",
+      payload: { filename: "snapshot.db", data_base64: backupResponse.rawPayload.toString("base64") }
+    });
+    expect(validRestore.statusCode).toBe(200);
+    expect(validRestore.json()).toMatchObject({ status: "restored", junctions_count: 1 });
+
+    list = await app.inject({ method: "GET", url: "/api/junctions" });
+    expect(list.json().junctions).toHaveLength(1);
+    expect(list.json().junctions[0].id).toBe("A");
+  });
+
+  it("rejects unexpected properties via strict schema validation", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/junctions",
+      payload: { id: "C", name: "Junction C", unexpected: true }
+    });
+    expect(response.statusCode).toBe(400);
   });
 
   it("recovers a junction interrupted during a transition into fail-safe", async () => {

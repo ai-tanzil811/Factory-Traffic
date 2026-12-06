@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "test": "vitest run",
     "db:backup": "node src/backup.js",
+    "db:restore": "node src/backup.js --restore",
     "test:log": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\test-log.ps1"
   },
   "keywords": [],

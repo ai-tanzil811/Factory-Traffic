@@ -23,6 +23,10 @@ describe("production configuration", () => {
   it("rejects production configuration without durable storage or a strong service token", () => {
     expect(() => loadConfig({ ...productionEnv, DATABASE_PATH: undefined }))
       .toThrow("Production requires DATABASE_PATH");
+    expect(() => loadConfig({ ...productionEnv, DATABASE_PATH: ":memory:" }))
+      .toThrow("Production requires DATABASE_PATH");
+    expect(() => loadConfig({ ...productionEnv, DATABASE_PATH: "/tmp/interlock.db" }))
+      .toThrow("Production requires DATABASE_PATH");
     expect(() => loadConfig({ ...productionEnv, API_TOKEN: "short" }))
       .toThrow("at least 32 bytes");
   });

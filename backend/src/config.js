@@ -1,3 +1,4 @@
+const os = require("node:os");
 const path = require("node:path");
 
 function requiredPort(value) {
@@ -8,12 +9,19 @@ function requiredPort(value) {
   return port;
 }
 
+function isEphemeralDatabasePath(databasePath) {
+  if (databasePath === ":memory:") return true;
+  const resolved = path.resolve(databasePath);
+  const tmpRoots = [os.tmpdir(), "/tmp", "/var/tmp"].map(dir => path.resolve(dir));
+  return tmpRoots.some(tmp => resolved === tmp || resolved.startsWith(`${tmp}${path.sep}`));
+}
+
 function loadConfig(env = process.env) {
   const production = env.NODE_ENV === "production";
   const databasePath = env.DATABASE_PATH || path.join(__dirname, "..", "data", "interlock.db");
   const apiToken = env.API_TOKEN || "";
 
-  if (production && (!env.DATABASE_PATH || !path.isAbsolute(databasePath))) {
+  if (production && (!env.DATABASE_PATH || !path.isAbsolute(databasePath) || isEphemeralDatabasePath(databasePath))) {
     throw new Error("Production requires DATABASE_PATH to point to an absolute path on persistent storage");
   }
   if (production && Buffer.byteLength(apiToken) < 32) {
@@ -32,6 +40,9 @@ function loadConfig(env = process.env) {
     }
   })) {
     throw new Error("Production CORS_ORIGINS must contain exact HTTPS origins only");
+  }
+  if (corsOrigins.some(origin => origin.includes("*"))) {
+    throw new Error("CORS_ORIGINS must never contain wildcard origins");
   }
 
   return {

@@ -2,7 +2,7 @@ const Database = require("better-sqlite3");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 function openDatabase(filename = process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "interlock.db")) {
   if (filename !== ":memory:") {
@@ -12,8 +12,13 @@ function openDatabase(filename = process.env.DATABASE_PATH || path.join(__dirnam
   const db = new Database(filename);
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
-  db.pragma("synchronous = FULL");
-  db.pragma("journal_mode = WAL");
+  db.pragma("synchronous = NORMAL");
+  db.pragma("temp_store = MEMORY");
+  const journalMode = db.pragma("journal_mode = WAL", { simple: true });
+  if (filename !== ":memory:" && String(journalMode).toLowerCase() !== "wal") {
+    db.close();
+    throw new Error(`Expected SQLite WAL mode, received: ${journalMode}`);
+  }
   db.pragma("wal_autocheckpoint = 1000");
 
   const currentVersion = db.pragma("user_version", { simple: true });
@@ -59,6 +64,24 @@ function openDatabase(filename = process.env.DATABASE_PATH || path.join(__dirnam
         CREATE INDEX IF NOT EXISTS processed_events_timestamp
           ON processed_events (timestamp);
       `);
+      db.pragma("user_version = 1");
+    })();
+  }
+
+  if (currentVersion < 2) {
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS service_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `);
+      db.prepare(`
+        INSERT INTO service_meta (key, value, updated_at)
+        VALUES ('health_probe', 'ok', ?)
+        ON CONFLICT(key) DO NOTHING
+      `).run(Date.now());
       db.pragma(`user_version = ${SCHEMA_VERSION}`);
     })();
   }
@@ -66,4 +89,4 @@ function openDatabase(filename = process.env.DATABASE_PATH || path.join(__dirnam
   return db;
 }
 
-module.exports = { openDatabase };
+module.exports = { openDatabase, SCHEMA_VERSION };
