@@ -27,6 +27,12 @@ describe("junction domain safety", () => {
 
   it("requires controller ACKs through yellow, all red, and green", () => {
     const junction = JunctionDomain.create({ id: "A", name: "Junction A" });
+    junction.transition_phase = "GREEN";
+    junction.active_axis = "NORTH_SOUTH";
+    junction.desired_state.NORTH = "GREEN";
+    junction.desired_state.SOUTH = "GREEN";
+    junction.actual_state.NORTH = "GREEN";
+    junction.actual_state.SOUTH = "GREEN";
     const domain = new JunctionDomain(junction);
     const initialActual = { ...junction.actual_state };
     domain.manualGreen("EAST");
@@ -35,12 +41,14 @@ describe("junction domain safety", () => {
     expect(junction.actual_state).toEqual(initialActual);
 
     let command = junction.pending_controller_command;
+    const yellowState = { ...command.desired_state };
     domain.controllerResponse("ACK", command.command_id);
-    expect(junction.actual_state).toEqual(redAll());
+    expect(junction.actual_state).toEqual(yellowState);
     domain.advanceTransition(Date.now() + 5001);
     expect(junction.transition_phase).toBe("ALL_RED");
     command = junction.pending_controller_command;
     domain.controllerResponse("ACK", command.command_id);
+    expect(junction.actual_state).toEqual(redAll());
     domain.advanceTransition(Date.now() + 8000);
     command = junction.pending_controller_command;
     domain.controllerResponse("ACK", command.command_id);
@@ -49,6 +57,46 @@ describe("junction domain safety", () => {
     expect(junction.actual_state.WEST).toBe("GREEN");
     expect(junction.desired_state.EAST).toBe("GREEN");
     expect(junction.desired_state.WEST).toBe("GREEN");
+  });
+
+  it("keeps a fail-safe command pending after a controller rejection", () => {
+    const junction = JunctionDomain.create({ id: "A", name: "Junction A" });
+    junction.transition_phase = "GREEN";
+    junction.active_axis = "NORTH_SOUTH";
+    junction.desired_state.NORTH = "GREEN";
+    junction.desired_state.SOUTH = "GREEN";
+    junction.actual_state.NORTH = "GREEN";
+    junction.actual_state.SOUTH = "GREEN";
+    const domain = new JunctionDomain(junction);
+    domain.manualGreen("EAST");
+
+    const rejectedCommand = junction.pending_controller_command.command_id;
+    expect(domain.controllerResponse("NACK", rejectedCommand).mode).toBe("DEGRADED");
+    const failSafeCommand = junction.pending_controller_command;
+    expect(failSafeCommand).not.toBeNull();
+    expect(failSafeCommand.command_id).not.toBe(rejectedCommand);
+    expect(failSafeCommand.desired_state).toEqual(redAll());
+    expect(junction.actual_state.NORTH).toBe("GREEN");
+
+    domain.controllerResponse("ACK", failSafeCommand.command_id);
+    expect(junction.actual_state).toEqual(redAll());
+    expect(junction.pending_controller_command).toBeNull();
+    expect(junction.mode).toBe("DEGRADED");
+    expect(() => domain.returnToAutomatic()).not.toThrow();
+    expect(junction.mode).toBe("AUTOMATIC");
+  });
+
+  it("does not overwrite an in-flight command during emergency preemption", () => {
+    const junction = JunctionDomain.create({ id: "A", name: "Junction A" });
+    const domain = new JunctionDomain(junction);
+    domain.manualGreen("EAST");
+    const commandId = junction.pending_controller_command.command_id;
+
+    domain.requestEmergency("NORTH");
+
+    expect(junction.pending_controller_command.command_id).toBe(commandId);
+    expect(junction.pending_axis).toBe("NORTH_SOUTH");
+    expect(junction.mode).toBe("EMERGENCY");
   });
 
   it("ignores stale controller acknowledgements", () => {

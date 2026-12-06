@@ -113,10 +113,29 @@ describe("Factory interlock API", () => {
     const response = await app.inject({
       method: "OPTIONS",
       url: "/api/junctions",
-      headers: { origin: "http://localhost:3000", "access-control-request-method": "POST" }
+      headers: { origin: "http://localhost:8443", "access-control-request-method": "POST" }
     });
     expect(response.statusCode).toBe(204);
-    expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+    expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:8443");
+  });
+
+  it("reports database readiness and protects API routes with the service token", async () => {
+    const readiness = await app.inject({ method: "GET", url: "/health/ready" });
+    expect(readiness.statusCode).toBe(200);
+    expect(readiness.json().status).toBe("ready");
+
+    await app.close();
+    app = createApp({ filename: dbFile, apiToken: "a".repeat(40) });
+    await app.ready();
+
+    const unauthorized = await app.inject({ method: "GET", url: "/api/junctions" });
+    expect(unauthorized.statusCode).toBe(401);
+    const authorized = await app.inject({
+      method: "GET",
+      url: "/api/junctions",
+      headers: { authorization: `Bearer ${"a".repeat(40)}` }
+    });
+    expect(authorized.statusCode).toBe(200);
   });
 
   it("recovers a junction interrupted during a transition into fail-safe", async () => {

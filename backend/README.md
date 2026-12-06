@@ -1,60 +1,55 @@
-# Factory Floor Traffic and Bay Interlock Backend
+# Fastify API
 
-## Architecture and Concurrency Strategy
+The API is a single-process service composed of Fastify transport, a junction state machine, SQLite persistence, and a controller **simulator**. It is not a hardware controller and must not be used to actuate physical equipment.
 
-The backend has four layers: Fastify transport, a framework-agnostic junction state machine, SQLite persistence, and a controller adapter simulation. All mutation for a junction is processed through one in-process Fastify app and serialized by the JavaScript event loop. SQLite transactions persist state and audit records, while junction version numbers are included in persisted snapshots as an optimistic concurrency field.
+## Local development
 
-The domain engine owns signal invariants and never exposes raw signal writes.
+From the repository root:
 
-## Scheduling and State Machine
+```powershell
+npm ci
+npm run dev:api
+```
 
-Candidate axes are scored using queue size, vehicle priority, wait time, and starvation protection:
+The service defaults to `http://localhost:8080` and `backend/data/interlock.db`. `backend/.env.example` documents optional local settings. Production settings are validated at startup and require an absolute durable `DATABASE_PATH`, a 32-byte minimum `API_TOKEN`, and exact HTTPS `CORS_ORIGINS`.
+
+## API and security controls
+
+- `GET /health/live` is a liveness probe; `GET /health/ready` checks SQLite readiness. Both expose status only.
+- All `/api/*` routes require `Authorization: Bearer <API_TOKEN>` when configured. Production startup refuses an empty token.
+- The Vercel proxy validates the Cloudflare Access JWT before adding the service token. Never expose the token through Vite environment variables.
+- Exact-origin CORS headers are emitted only for configured origins; CORS is not authentication.
+- Fastify Helmet security headers, a 1 MiB request body limit, and per-identity rate limits are enabled.
+- Structured logs redact authorization and cookie headers. Unexpected request errors return a generic 500 response.
+
+## Persistence and migrations
+
+`src/database.js` applies schema migrations using SQLite `user_version`. The database uses WAL mode, foreign keys, a 5-second busy timeout, full synchronous durability, and indexes for audit/event lookup. State changes and their audit records are committed in the same SQLite transaction; failed writes restore the in-memory state.
+
+Use the backup helper to take a consistent online backup:
+
+```powershell
+npm --prefix backend run db:backup -- backend\data\interlock.db backups\interlock-backup.db
+```
+
+The target must be new. Copy backups away from the service disk, encrypt them according to your organization's policy, and rehearse a restore.
+
+## State and recovery
+
+The scheduler scores each axis using queue size, vehicle priority, wait time, and starvation protection:
 
 `score = 10 * queue_size + priority + wait_seconds + max(0, wait_seconds - 60) * 20`
 
-Priority weights are:
+Priorities are EMERGENCY 1000, TRUCK 100, FORKLIFT 50, and EMPLOYEE_VEHICLE 10. Normal transitions are `GREEN -> YELLOW (5 seconds) -> ALL_RED (2 seconds) -> GREEN`; each phase timer begins only after the matching simulated controller ACK.
 
-- EMERGENCY: 1000
-- TRUCK: 100
-- FORKLIFT: 50
-- EMPLOYEE_VEHICLE: 10
+Desired and actual state remain distinct. Only a matching pending command ID may update actual state. NACK, OFFLINE, and timeout latch DEGRADED/FAIL_SAFE behavior and create an all-red command; conflicting greens are rejected for both desired and actual state. If the process restarts mid-transition, recovery persists an all-red request and records `CRASH_RECOVERY`.
 
-The scheduler selects the highest scoring axis when automatic mode is active. The transition sequence is:
+## Capacity boundary and operational limitations
 
-`GREEN -> YELLOW (5 seconds) -> ALL_RED (2 seconds) -> GREEN`
+- The in-memory worker and junction map require **one API process and one replica**. Do not horizontally scale or share a live SQLite database between replicas.
+- A persistent disk is required; container filesystems are ephemeral.
+- Rate limiting is process-local. Use a shared gateway/limiter if the service architecture changes.
+- Audit entries are append-only in the API, but the service does not yet implement archival or retention. Monitor database growth and retain external backups.
+- There is no PLC/field-controller adapter, distributed lease, failover controller, formal safety case, or industrial certification. This service is a simulation, not production control software.
 
-The state machine rejects conflicting greens and represents desired and actual signals separately. Each controller command has a unique ID; only an ACK matching the current pending command copies its desired state to actual state. NACK, OFFLINE, or a 30-second timeout enters DEGRADED or FAIL_SAFE and requests all-red. Transition timers begin after the controller ACKs each phase.
-
-## Crash Recovery Protocol
-
-SQLite persists junction snapshots, queues, processed event IDs, controller status, and the immutable audit log. On restart, interrupted transitions are restored to `ALL_RED` and `FAIL_SAFE`, and a crash-recovery audit entry is written. Stale controller responses are not applied unless they match an active junction; DELAYED_ACK does not change actual state.
-
-## Assumptions and Requirement Issues
-
-- Directions are NORTH, SOUTH, EAST, and WEST.
-- Manual override expires after 60 seconds.
-- Emergency preemption supersedes manual mode.
-- Out-of-order telemetry is accepted only if its sequence number is equal to or newer than the last processed number for the direction; lower sequences are logged as stale.
-- The in-process timer is sufficient for this assessment; horizontal multi-process scaling would require a shared worker/lease.
-
-## Implementation Status
-
-Completed:
-- Dynamic junction creation and state retrieval
-- Telemetry idempotency and stale-sequence handling
-- Queue clearing without negative counts
-- Yellow/all-red/green state sequencing
-- Manual and emergency mode arbitration
-- Controller ACK/NACK/OFFLINE simulation
-- SQLite persistence and audit filtering
-- Crash recovery to ALL_RED/FAIL_SAFE
-- Domain and API tests
-
-Partial / next:
-- The operator UI polls every two seconds; SSE is not implemented.
-- Delayed ACK remains pending and can be acknowledged later from the UI.
-- No OpenAPI UI is bundled; use `openapi.yaml` with Swagger Editor.
-
-## AI and Tool Usage
-
-Implementation and tests were created with GitHub Copilot coding assistance in VS Code using Node.js, Fastify, better-sqlite3, and Vitest.
+Run domain, persistence, API, and config tests with `npm --prefix backend test`.

@@ -1,0 +1,8 @@
+node_modules
+data
+test
+test-results.log
+test-log.ps1
+README.md
+openapi.yaml
+npm-debug.log

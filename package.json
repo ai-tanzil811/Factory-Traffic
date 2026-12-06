@@ -1,27 +1,38 @@
 {
-  "name": "figma-make-app",
+  "name": "factory-traffic-operator-console",
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.18.0 <23"
+  },
   "scripts": {
     "dev": "vite",
+    "dev:api": "npm --prefix backend run dev",
+    "start:api": "npm --prefix backend run start",
     "build": "vite build",
     "preview": "vite preview",
-    "format": "oxfmt"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:api": "npm --prefix backend test",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check ."
   },
   "dependencies": {
+    "jose": "^6.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.0.0",
-    "tailwindcss": "^4.0.0",
-    "@tailwindcss/vite": "^4.0.0",
     "oxfmt": "^0.76.0",
+    "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
-    "vite": "^8.1.7"
+    "vite": "^8.1.7",
+    "vitest": "^5.1.2"
   }
 }

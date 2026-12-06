@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: factory-traffic-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: starter
+    healthCheckPath: /health/ready
+    disk:
+      name: factory-traffic-data
+      mountPath: /var/lib/factory-traffic
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: /var/lib/factory-traffic/interlock.db
+      - key: API_TOKEN
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false

@@ -4,8 +4,10 @@ coverage/
 *.db
 *.db-shm
 *.db-wal
-frontend/.env.local
 !.gitkeep
+!.env.example
+!backend/.env.example
+.vercel/
 dist/
 build/
 .cache/

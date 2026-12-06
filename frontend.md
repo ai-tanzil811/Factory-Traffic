@@ -125,11 +125,11 @@ Include states: default, hover, focus, disabled, loading, error.
 
 ## 9. Tech Notes (post-Figma)
 
-Suggested stack: React / Next.js / Vue (any is fine). Keep it simple:
-- Real-time via SSE/WebSocket preferred; polling acceptable fallback.
-- Global store for junction state + mode + controller status.
-- Typed API client matching `agent.md` endpoints.
-- Server error shapes must be surfaced verbatim in banners.
+Canonical stack: root React/Vite/TypeScript application. Do not add a second Next.js frontend.
+- The UI polls the API every two seconds; reconnect/error state is visible.
+- Use the typed client in `src/lib/api.ts` and keep desired versus actual signal state distinct.
+- Surface API rejection messages in the persistent error banner.
+- Display simulated controller actions as simulation; do not imply physical control or safety certification.
 
 ---
 
@@ -156,4 +156,4 @@ Suggested stack: React / Next.js / Vue (any is fine). Keep it simple:
 
 ## 12. Handoff Note
 
-Once Figma is approved, wire the console to the backend from `agent.md`. Keep the frontend read-heavy — operators observe much more than they command.
+The canonical Vite console is wired to the Fastify API. Keep the frontend read-heavy — operators observe much more than they command.

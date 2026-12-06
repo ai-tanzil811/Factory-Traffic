@@ -35,10 +35,23 @@ function axisForDirection(direction) {
   return direction === "NORTH" || direction === "SOUTH" ? "NORTH_SOUTH" : "EAST_WEST";
 }
 
+function axisForSignalState(state) {
+  if (state.NORTH === "GREEN" && state.SOUTH === "GREEN"
+    && state.EAST === "RED" && state.WEST === "RED") return "NORTH_SOUTH";
+  if (state.EAST === "GREEN" && state.WEST === "GREEN"
+    && state.NORTH === "RED" && state.SOUTH === "RED") return "EAST_WEST";
+  return null;
+}
+
 function ensureSafeJunction(junction) {
-  const northSouthGreen = junction.desired_state.NORTH === "GREEN" || junction.desired_state.SOUTH === "GREEN";
-  const eastWestGreen = junction.desired_state.EAST === "GREEN" || junction.desired_state.WEST === "GREEN";
-  if (northSouthGreen && eastWestGreen) throw new Error("Conflicting greens are forbidden");
+  for (const signalState of [junction.desired_state, junction.actual_state]) {
+    if (!signalState || DIRECTIONS.some(direction => !["RED", "YELLOW", "GREEN"].includes(signalState[direction]))) {
+      throw new Error("Junction signals must contain a valid state for every direction");
+    }
+    const northSouthGreen = signalState.NORTH === "GREEN" || signalState.SOUTH === "GREEN";
+    const eastWestGreen = signalState.EAST === "GREEN" || signalState.WEST === "GREEN";
+    if (northSouthGreen && eastWestGreen) throw new Error("Conflicting greens are forbidden");
+  }
 }
 
 function scoreQueue(queue, now = Date.now()) {
@@ -168,11 +181,23 @@ class JunctionDomain {
       error.statusCode = 409;
       throw error;
     }
+    const startingFromAllRed = junction.transition_phase === "ALL_RED" && junction.active_axis === null;
+    if (junction.pending_controller_command
+      || (junction.transition_phase !== "GREEN" && !startingFromAllRed)) {
+      const error = new Error("Manual override is unavailable while a transition is in progress");
+      error.statusCode = 409;
+      throw error;
+    }
     const axis = axisForDirection(direction);
     junction.mode = "MANUAL";
     junction.manual_direction = axis;
     junction.manual_expires_at = Date.now() + 60000;
-    this.transitionTo(axis);
+    if (startingFromAllRed) {
+      junction.pending_axis = axis;
+      this._issueControllerCommand(redAll());
+    } else {
+      this.transitionTo(axis);
+    }
   }
 
   returnToAutomatic() {
@@ -198,11 +223,20 @@ class JunctionDomain {
 
   requestEmergency(direction) {
     const junction = this.junction;
+    if (junction.mode === "FAIL_SAFE" || junction.mode === "DEGRADED") {
+      const error = new Error("Emergency preemption is unavailable while the controller is degraded");
+      error.statusCode = 409;
+      throw error;
+    }
     junction.mode = "EMERGENCY";
     junction.emergency_active = true;
     junction.manual_direction = null;
     junction.manual_expires_at = null;
-    this.transitionTo(axisForDirection(direction));
+    const axis = axisForDirection(direction);
+    junction.pending_axis = axis;
+    if (junction.transition_phase === "GREEN" && !junction.pending_controller_command) {
+      this.transitionTo(axis);
+    }
   }
 
   controllerResponse(status, commandId) {
@@ -222,15 +256,26 @@ class JunctionDomain {
         && command.desired_state.NORTH === "RED" && command.desired_state.EAST === "RED") {
         junction.phase_ends_at = Date.now() + 2000;
       } else if (junction.transition_phase === "ALL_RED") {
-        junction.active_axis = junction.pending_axis;
-        junction.pending_axis = null;
+        const acknowledgedAxis = axisForSignalState(command.desired_state);
+        if (!acknowledgedAxis) {
+          const error = new Error("Controller acknowledged an invalid signal phase");
+          error.statusCode = 500;
+          throw error;
+        }
+        junction.active_axis = acknowledgedAxis;
+        if (junction.pending_axis === acknowledgedAxis) junction.pending_axis = null;
         junction.transition_phase = "GREEN";
         junction.phase_ends_at = null;
-        if (junction.mode === "AUTOMATIC") this.schedule();
+        if (junction.mode === "EMERGENCY" && junction.pending_axis
+          && junction.pending_axis !== acknowledgedAxis) {
+          this.transitionTo(junction.pending_axis);
+        } else if (junction.mode === "AUTOMATIC") {
+          this.schedule();
+        }
       }
       return { status: "acknowledged", command_id: command.command_id };
     }
-    junction.controller_status = "DEGRADED";
+    junction.controller_status = status === "OFFLINE" ? "OFFLINE" : "DEGRADED";
     junction.mode = status === "OFFLINE" ? "FAIL_SAFE" : "DEGRADED";
     const failSafeState = redAll();
     junction.desired_state = failSafeState;
@@ -244,8 +289,6 @@ class JunctionDomain {
       issued_at: now,
       timeout_at: now + 30000
     };
-    junction.phase_ends_at = null;
-    junction.pending_controller_command = null;
     return { status: "failed", mode: junction.mode };
   }
 }

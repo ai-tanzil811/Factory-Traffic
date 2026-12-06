@@ -17,9 +17,12 @@ This is the canonical project structure. Start with task-relevant files below. O
 - `src/App.tsx` - Primary application component and the usual starting point for UI work
 - `src/index.css` - Global CSS entrypoint and Tailwind CSS v4 import
 - `index.html` - Vite HTML shell containing the `#root` element and loading `src/main.tsx`
-- `package.json` - Project dependencies and the Vite build, development, preview, and formatting scripts
+- `package.json` / `package-lock.json` - Root UI dependencies, build, type-check, tests, and formatting scripts
+- `backend/package.json` / `backend/package-lock.json` - Fastify API dependencies and test scripts
 - `vite.config.ts` - Vite configuration with React, Tailwind CSS v4, and Figma Make plugins plus the `@` alias for `src`
-- `.mise.toml` - Toolchain versions for Node.js and pnpm
+- `.mise.toml` - Node.js toolchain version
+
+Use the root Vite application as the only supported operator UI. `frontend/` is retired; do not recreate a second frontend. Run the Fastify service from `backend/`.
 
 ## Dependencies
 

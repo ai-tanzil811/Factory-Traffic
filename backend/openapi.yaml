@@ -2,17 +2,33 @@ openapi: 3.0.3
 info:
   title: Factory Interlock API
   version: 1.0.0
+  description: Simulation-only API. No physical controller is connected.
 servers:
   - url: http://localhost:8080
+security:
+  - serviceToken: []
 paths:
   /health:
     get:
+      security: []
       responses:
         "200": { description: Backend is healthy }
+  /health/live:
+    get:
+      security: []
+      responses:
+        "200": { description: Process is live }
+  /health/ready:
+    get:
+      security: []
+      responses:
+        "200": { description: SQLite database is ready }
+        "500": { description: Database is unavailable }
   /api/junctions:
     get:
       responses:
         "200": { description: Junction list }
+        "401": { description: Service token required }
     post:
       requestBody:
         required: true
@@ -27,6 +43,7 @@ paths:
       responses:
         "201": { description: Junction created }
         "409": { description: Junction already exists }
+        "401": { description: Service token required }
   /api/junctions/{id}/state:
     get:
       parameters:
@@ -34,6 +51,7 @@ paths:
       responses:
         "200": { description: Current junction state }
         "404": { description: Junction not found }
+        "401": { description: Service token required }
   /api/telemetry/events:
     post:
       requestBody:
@@ -55,6 +73,8 @@ paths:
       responses:
         "200": { description: Accepted, duplicate, or stale telemetry }
         "400": { description: Malformed payload }
+        "401": { description: Service token required }
+        "429": { description: Request rate or lane capacity exceeded }
   /api/junctions/{id}/commands:
     post:
       parameters:
@@ -77,6 +97,7 @@ paths:
       responses:
         "200": { description: Command accepted }
         "409": { description: Emergency or conflicting state prevents command }
+        "401": { description: Service token required }
   /api/controller/ack:
     post:
       requestBody:
@@ -93,6 +114,7 @@ paths:
       responses:
         "200": { description: Controller response recorded }
         "409": { description: Stale command acknowledgement ignored }
+        "401": { description: Service token required }
   /api/junctions/{id}/history:
     get:
       parameters:
@@ -102,3 +124,10 @@ paths:
         - { in: query, name: mode, schema: { type: string } }
       responses:
         "200": { description: Immutable filtered audit history }
+        "401": { description: Service token required }
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
