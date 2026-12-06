@@ -1,0 +1,10 @@
+{
+  "description": "A real-time traffic junction console for operators to monitor signals, queues, controller health, and events while safely managing commands and junctions.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
