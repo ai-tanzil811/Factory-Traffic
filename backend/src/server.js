@@ -36,6 +36,12 @@ async function start() {
     apiToken: config.apiToken,
     corsOrigins: config.corsOrigins
   });
+  if (config.ephemeralDatabase) {
+    app.log.warn(
+      { databasePath: config.databasePath },
+      "Database is on ephemeral storage; data can be lost when the service restarts, redeploys, or spins down"
+    );
+  }
 
   process.once("SIGINT", () => { void shutdown("SIGINT"); });
   process.once("SIGTERM", () => { void shutdown("SIGTERM"); });

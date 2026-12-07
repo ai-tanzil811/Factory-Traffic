@@ -1,10 +1,11 @@
 const Database = require("better-sqlite3");
 const fs = require("node:fs");
 const path = require("node:path");
+const { getDatabasePath } = require("./config");
 
 const SCHEMA_VERSION = 2;
 
-function openDatabase(filename = process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "interlock.db")) {
+function openDatabase(filename = getDatabasePath()) {
   if (filename !== ":memory:") {
     fs.mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
   }

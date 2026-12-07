@@ -14,8 +14,8 @@ There is no PLC or physical controller integration. This repository is not certi
 | `backend/src/app.js` | Fastify routes, request controls, audit writes, and controller simulation worker |
 | `backend/src/database.js` | SQLite startup, versioned schema, and durability settings |
 | `backend/test/` | Domain, API, configuration, and backup tests |
-| `backend/Dockerfile` | Non-root Fastify container for persistent-volume hosts |
-| `render.yaml` | Reference Render API service with a durable disk |
+| `backend/Dockerfile` | Non-root Fastify container for Render's Docker web service |
+| `render.yaml` | Render Free API service configuration |
 | `vercel.json` | Static Vite build, SPA fallback, security headers, and API function limits |
 
 The duplicate Next.js frontend was removed; root Vite is the only supported operator UI.
@@ -71,13 +71,13 @@ The supported reference topology is:
 Operator browser
   -> Cloudflare Access
   -> Vercel static Vite UI + authenticated API proxy
-  -> private-token Fastify API on Render
-  -> SQLite database on a persistent Render disk
+  -> private-token Fastify API on Render Free
+  -> SQLite database on ephemeral /tmp storage
 ```
 
 ### 1. Deploy the API
 
-Deploy the repository using `render.yaml`. The service uses the backend Dockerfile, runs as a non-root user, and mounts persistent storage at `/var/lib/factory-traffic`. The blueprint generates `API_TOKEN`; keep it secret. Configure `CORS_ORIGINS` to the exact HTTPS origin of the Vercel site, with no trailing slash.
+Deploy the repository using `render.yaml`. The Free web service uses the backend Dockerfile and stores SQLite at `/tmp/interlock.db`; no persistent disk is attached. Render Free can spin the service down, and local files can be lost on spin-down, restart, or redeploy, so database state and audit history are **not durable**. The blueprint generates `API_TOKEN`; keep it secret. Set `CORS_ORIGINS` to the exact HTTPS origin of the Vercel site, with no trailing slash. `*` and comma-separated origins are supported, but exact origins are preferred.
 
 Check `https://<api-host>/health/ready` returns `200` and `{"status":"ready"}`.
 
@@ -107,17 +107,16 @@ The Fastify API independently requires `API_TOKEN` for every `/api/*` route. The
 1. Verify the API readiness endpoint and Vercel UI load.
 2. Verify an unauthenticated request to the Vercel `/api/junctions` endpoint returns `401`.
 3. Sign in through Cloudflare Access and verify the junction list and health state load.
-4. Create a test junction, submit a test arrival, acknowledge the simulated controller command, and confirm the audit entry is present after an API restart.
-5. Confirm the Render disk remains mounted and that an off-volume backup can be restored.
+4. Create a test junction, submit a test arrival, acknowledge the simulated controller command, and confirm the audit entry is present while the service remains running.
+5. Download backups and store them outside Render. Do not expect state to survive a spin-down, restart, or redeploy on the Free tier.
 
 ## Runtime and data limits
 
 - SQLite is supported here as a single-writer, single-API-instance deployment. Do not scale the API horizontally or mount the same SQLite database read/write on multiple instances.
-- Keep the persistent disk attached to the API service. Container filesystems are ephemeral.
-- `DATABASE_PATH` must be an absolute path on persistent storage in production.
-- Production startup fails unless `API_TOKEN` is at least 32 bytes and `CORS_ORIGINS` contains exact HTTPS origins only.
+- Render Free has an ephemeral filesystem; `/tmp/interlock.db` can be lost whenever the service spins down, restarts, or redeploys. The API logs a warning when it uses ephemeral storage.
+- `DATABASE_PATH` must be absolute. Production startup fails unless `API_TOKEN` is at least 32 bytes and `CORS_ORIGINS` is `*` or contains exact HTTPS origins only.
 - Health endpoints are public for platform probes; they expose only liveness/readiness status.
-- Audit history is append-only and currently has no automatic retention/deletion policy. Plan storage monitoring and off-volume backups.
+- Audit history is append-only while the database exists, but Render Free storage is temporary and there is no automatic backup or retention.
 - If availability, write throughput, multi-instance failover, or retention requirements exceed a single SQLite-backed API, move to a managed server database and shared durable job/lease design before scaling.
 
 ## Operational safety boundary

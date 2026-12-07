@@ -119,6 +119,33 @@ describe("Factory interlock API", () => {
     expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:8443");
   });
 
+  it("supports wildcard and comma-separated CORS origins", async () => {
+    await app.close();
+    app = createApp({ filename: dbFile, corsOrigins: "*" });
+    await app.ready();
+
+    const wildcard = await app.inject({
+      method: "OPTIONS",
+      url: "/api/junctions",
+      headers: { origin: "https://any.example.com" }
+    });
+    expect(wildcard.statusCode).toBe(204);
+    expect(wildcard.headers["access-control-allow-origin"]).toBe("*");
+
+    await app.close();
+    app = createApp({
+      filename: dbFile,
+      corsOrigins: "https://first.example.com, https://second.example.com"
+    });
+    await app.ready();
+    const configured = await app.inject({
+      method: "OPTIONS",
+      url: "/api/junctions",
+      headers: { origin: "https://second.example.com" }
+    });
+    expect(configured.headers["access-control-allow-origin"]).toBe("https://second.example.com");
+  });
+
   it("reports database and worker readiness and protects API routes with the service token", async () => {
     const readiness = await app.inject({ method: "GET", url: "/health/ready" });
     expect(readiness.statusCode).toBe(200);

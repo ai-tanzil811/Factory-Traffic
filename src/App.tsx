@@ -494,9 +494,9 @@ function JunctionsView({
       <section className="backup-panel" aria-labelledby="backup-heading">
         <div className="backup-header">
           <div>
-            <span className="eyebrow">SQLite persistent disk</span>
+            <span className="eyebrow">SQLite database</span>
             <h2 id="backup-heading">Backup &amp; restore</h2>
-            <p>Download a consistent SQLite online snapshot or restore a validated backup file to the persistent disk.</p>
+            <p>Download a consistent SQLite snapshot or restore a validated backup file. On Render Free, database changes can be lost when the service spins down, restarts, or redeploys.</p>
           </div>
           <button
             type="button"

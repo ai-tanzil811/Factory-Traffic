@@ -33,6 +33,13 @@ describe("SQLite persistence operations", () => {
     db.close();
   });
 
+  it("creates missing parent directories for the configured database path", () => {
+    const nestedPath = path.join(directory, "missing", "nested", "interlock.db");
+    const db = openDatabase(nestedPath);
+    expect(fs.existsSync(nestedPath)).toBe(true);
+    db.close();
+  });
+
   it("creates a consistent online backup, validates it, and restores cleanly", async () => {
     const db = openDatabase(source);
     const validState = {

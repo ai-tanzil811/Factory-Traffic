@@ -11,14 +11,16 @@ pnpm install
 pnpm run dev:api
 ```
 
-The service defaults to `http://localhost:8080` and `backend/data/interlock.db`. `backend/.env.example` documents optional local settings. Production settings are validated at startup and require an absolute durable `DATABASE_PATH`, a 32-byte minimum `API_TOKEN`, and exact HTTPS `CORS_ORIGINS`.
+The service defaults to `http://localhost:8080` and `backend/data/interlock.db`. `backend/.env.example` documents optional local settings. In production, `DATABASE_PATH` defaults to `/tmp/interlock.db`; the path must be absolute and SQLite creates its parent directory when needed. The service requires an `API_TOKEN` of at least 32 bytes. `CORS_ORIGINS` accepts `*` or a comma-separated list of exact origins; prefer exact HTTPS origins in deployment.
+
+Render Free uses ephemeral storage. Database contents can be lost when the service spins down, restarts, or redeploys; the API logs a warning when its configured database path is temporary.
 
 ## API and security controls
 
 - `GET /health/live` is a liveness probe; `GET /health/ready` checks SQLite readiness. Both expose status only.
 - All `/api/*` routes require `Authorization: Bearer <API_TOKEN>` when configured. Production startup refuses an empty token.
 - The Vercel proxy validates the Cloudflare Access JWT before adding the service token. Never expose the token through Vite environment variables.
-- Exact-origin CORS headers are emitted only for configured origins; CORS is not authentication.
+- `CORS_ORIGINS` controls browser read access; `*` allows every origin, while a comma-separated list restricts access to listed origins. CORS is not authentication.
 - Fastify Helmet security headers, a 1 MiB request body limit, and per-identity rate limits are enabled.
 - Structured logs redact authorization and cookie headers. Unexpected request errors return a generic 500 response.
 
@@ -47,7 +49,7 @@ Desired and actual state remain distinct. Only a matching pending command ID may
 ## Capacity boundary and operational limitations
 
 - The in-memory worker and junction map require **one API process and one replica**. Do not horizontally scale or share a live SQLite database between replicas.
-- A persistent disk is required; container filesystems are ephemeral.
+- Render Free container filesystems are ephemeral; use a paid persistent disk or an external durable database if state must survive service restarts and spin-downs.
 - Rate limiting is process-local. Use a shared gateway/limiter if the service architecture changes.
 - Audit entries are append-only in the API, but the service does not yet implement archival or retention. Monitor database growth and retain external backups.
 - There is no PLC/field-controller adapter, distributed lease, failover controller, formal safety case, or industrial certification. This service is a simulation, not production control software.

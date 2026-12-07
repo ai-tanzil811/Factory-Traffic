@@ -11,7 +11,7 @@ FROM node:22-bookworm-slim AS runtime
 
 ENV NODE_ENV=production \
     PORT=8080 \
-    DATABASE_PATH=/var/lib/factory-traffic/interlock.db
+    DATABASE_PATH=/tmp/interlock.db
 
 WORKDIR /app
 RUN apt-get update \

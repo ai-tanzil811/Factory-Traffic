@@ -8,6 +8,7 @@ const rateLimit = require("@fastify/rate-limit");
 const Database = require("better-sqlite3");
 const { JunctionDomain, DIRECTIONS, VEHICLE_PRIORITY, ensureSafeJunction, redAll } = require("./domain");
 const { openDatabase } = require("./database");
+const { getDatabasePath } = require("./config");
 const { createLiveBackupBuffer, restoreBackup, validateBackupFile, MAX_BACKUP_BYTES } = require("./backup");
 
 const EVENT_TYPES = ["VEHICLE_ARRIVED", "VEHICLE_CLEARED"];
@@ -38,12 +39,13 @@ function createApp({
     bodyLimit: 1024 * 1024,
     ajv: { customOptions: { removeAdditional: false } }
   });
-  const resolvedDbPath = filename === ":memory:"
+  const databaseFilename = filename || getDatabasePath();
+  const resolvedDbPath = databaseFilename === ":memory:"
     ? ":memory:"
-    : path.resolve(filename || process.env.DATABASE_PATH || path.join(__dirname, "..", "data", "interlock.db"));
+    : path.resolve(databaseFilename);
   const workingDir = resolvedDbPath === ":memory:" ? os.tmpdir() : path.dirname(resolvedDbPath);
 
-  let db = openDatabase(filename);
+  let db = openDatabase(databaseFilename);
   const junctions = new Map();
   const allowedOrigins = new Set((Array.isArray(corsOrigins) ? corsOrigins : corsOrigins.split(","))
     .map(origin => origin.trim()).filter(Boolean));
@@ -192,11 +194,11 @@ function createApp({
 
   app.addHook("onRequest", async (request, reply) => {
     const origin = request.headers.origin;
-    if (origin && allowedOrigins.has(origin)) {
-      reply.header("access-control-allow-origin", origin);
+    if (origin && (allowedOrigins.has("*") || allowedOrigins.has(origin))) {
+      reply.header("access-control-allow-origin", allowedOrigins.has("*") ? "*" : origin);
       reply.header("access-control-allow-methods", "GET, POST, OPTIONS");
       reply.header("access-control-allow-headers", "Content-Type, Authorization, X-Request-Id");
-      reply.header("vary", "Origin");
+      if (!allowedOrigins.has("*")) reply.header("vary", "Origin");
     }
     if (request.method === "OPTIONS") {
       return reply.code(204).send();
