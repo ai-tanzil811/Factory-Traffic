@@ -903,10 +903,7 @@ export default function App() {
         {health === "unauthorized" && (
           <div className="alert-banner auth-banner" role="alert">
             <Icon name="shield" size={16} />
-            <span>{connectionError || "Cloudflare Access session expired. Re-authenticate to continue operating the console."}</span>
-            <button type="button" className="btn secondary compact-btn" onClick={() => window.location.reload()}>
-              Re-authenticate
-            </button>
+            <span>{connectionError || "The API denied this request. Check the backend service configuration."}</span>
             <button type="button" className="btn secondary compact-btn" onClick={() => setRefreshKey(value => value + 1)}>
               Retry
             </button>
@@ -927,7 +924,7 @@ export default function App() {
               <span className="spinner dark" />
               <span className="eyebrow">Factory traffic simulation</span>
               <h1>Connecting to operator API…</h1>
-              <p>Verifying Cloudflare Access session, SQLite readiness, and simulated worker health.</p>
+              <p>Checking SQLite readiness and simulated worker health.</p>
             </section>
           ) : state ? (
             <>
@@ -971,26 +968,26 @@ export default function App() {
               <span className="eyebrow">Factory traffic simulation</span>
               <h1>
                 {health === "unauthorized"
-                  ? "Authentication required"
+                  ? "API access denied"
                   : health === "offline"
                     ? "API connection unavailable"
                     : "No junction configured"}
               </h1>
               <p>
                 {health === "unauthorized"
-                  ? "Your Cloudflare Access session could not be verified. Reload the page to sign in again."
+                  ? "The API rejected this request. Check the backend service configuration, then retry."
                   : health === "offline"
                     ? "Check API health and deployment configuration, then retry."
                     : "Create a junction to start a simulated traffic session."}
               </p>
               <div>
-                {health === "unauthorized" ? (
-                  <button className="btn primary" onClick={() => window.location.reload()}>Re-authenticate</button>
-                ) : (
-                  <button className="btn primary" onClick={() => setView("Junctions")} disabled={health === "offline"}>
-                    <Icon name="plus" size={16} />Manage junctions
-                  </button>
-                )}
+                <button
+                  className="btn primary"
+                  onClick={() => health === "unauthorized" ? setRefreshKey(value => value + 1) : setView("Junctions")}
+                  disabled={health === "offline"}
+                >
+                  {health === "unauthorized" ? "Retry" : <><Icon name="plus" size={16} />Manage junctions</>}
+                </button>
                 <button className="btn secondary" onClick={() => setRefreshKey(value => value + 1)}>Retry connection</button>
               </div>
             </section>

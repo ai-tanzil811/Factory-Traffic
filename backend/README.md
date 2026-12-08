@@ -19,9 +19,9 @@ Render Free uses ephemeral storage. Database contents can be lost when the servi
 
 - `GET /health/live` is a liveness probe; `GET /health/ready` checks SQLite readiness. Both expose status only.
 - All `/api/*` routes require `Authorization: Bearer <API_TOKEN>` when configured. Production startup refuses an empty token.
-- The Vercel proxy validates the Cloudflare Access JWT before adding the service token. Never expose the token through Vite environment variables.
+- The public Vercel proxy adds the service token server-side. Anyone can use the Vercel proxy to read or modify simulator data, including backup/restore; never expose the token through Vite environment variables.
 - `CORS_ORIGINS` controls browser read access; `*` allows every origin, while a comma-separated list restricts access to listed origins. CORS is not authentication.
-- Fastify Helmet security headers, a 1 MiB request body limit, and per-identity rate limits are enabled.
+- Fastify Helmet security headers, a 1 MiB request body limit, and rate limits are enabled. Calls through the public Vercel proxy share a rate-limit bucket.
 - Structured logs redact authorization and cookie headers. Unexpected request errors return a generic 500 response.
 
 ## Persistence and migrations

@@ -24,8 +24,8 @@ No MySQL installation is needed.
 - **API:** Node.js 22, Fastify 5, `better-sqlite3`.
 - **Tests:** Vitest for the UI API client and backend domain/API/config/persistence.
 - **Production UI:** Vercel static deployment with a serverless API proxy.
-- **Production API:** Fastify Docker image on a persistent-volume host; `render.yaml` provides a Render reference.
-- **Operator access:** Cloudflare Access JWT validation at the Vercel proxy; the API also requires a private service token.
+- **Production API:** Fastify Docker image on Render Free with ephemeral SQLite storage; `render.yaml` provides the deployment configuration.
+- **Operator access:** The Vercel UI and proxy are public; the API requires a private service token added server-side by the proxy.
 
 The former Next.js frontend was removed. The root Vite application is the only supported operator UI.
 
@@ -46,9 +46,9 @@ The API uses port 8080 and `backend/data/interlock.db`; Vite uses port 8443 and 
 
 ## Production constraints
 
-- Production API startup requires an absolute `DATABASE_PATH` on a durable volume and an `API_TOKEN` of at least 32 bytes.
+- Production API startup requires an absolute `DATABASE_PATH` and an `API_TOKEN` of at least 32 bytes. Render Free uses `/tmp`, so data may be lost on restart, spin-down, or redeploy.
 - SQLite is supported as a single-writer database for one API process/replica. Do not mount the same live database read/write on multiple replicas.
-- The Vercel proxy must validate Cloudflare Access tokens and keep `BACKEND_API_TOKEN` server-side.
+- The Vercel proxy keeps `BACKEND_API_TOKEN` server-side. Public visitors can still access all simulator and backup/restore operations through the proxy.
 - All controller actions and signal states are simulated. No hardware controller is connected or certified for physical operation.
 
 See [README.md](./README.md) for deployment steps, environment variables, verification, backups, and operational limits.

@@ -82,8 +82,8 @@ const REQUEST_TIMEOUT_MS = 12000;
 
 function formatErrorStatus(status: number, serverMessage?: unknown): string {
   if (typeof serverMessage === "string" && serverMessage.trim()) return serverMessage;
-  if (status === 401) return "Cloudflare Access session expired or missing. Reload to sign in again.";
-  if (status === 403) return "Access denied for your operator identity.";
+  if (status === 401) return "The API rejected this request. Check the backend service configuration.";
+  if (status === 403) return "The API denied this request.";
   if (status === 504) return "The API proxy timed out waiting for the backend.";
   if (status === 502 || status === 503) return "The backend API service is temporarily unavailable.";
   return `Request failed with status ${status}.`;

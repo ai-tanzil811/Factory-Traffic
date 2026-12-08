@@ -1,13 +1,9 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import { createHash, randomUUID } from "node:crypto";
 
 const allowedMethods = new Set(["GET", "POST"]);
-const allowedAlgorithms = ["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"];
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8500;
-
-let cachedJwksUrl = "";
-let cachedRemoteJwks = null;
+const PUBLIC_RATE_LIMIT_KEY = createHash("sha256").update("factory-traffic-public-api").digest("hex");
 
 function requiredEnvironment(name) {
   const value = process.env[name]?.trim();
@@ -53,19 +49,6 @@ function getPathSegments(request) {
     return null;
   }
   return segments;
-}
-
-function getRemoteJwks(jwksUrl) {
-  if (!cachedRemoteJwks || cachedJwksUrl !== jwksUrl) {
-    cachedRemoteJwks = createRemoteJWKSet(new URL(jwksUrl));
-    cachedJwksUrl = jwksUrl;
-  }
-  return cachedRemoteJwks;
-}
-
-export function resetJwksCache() {
-  cachedJwksUrl = "";
-  cachedRemoteJwks = null;
 }
 
 async function readRequestBody(request) {
@@ -114,44 +97,14 @@ export default async function handler(request, response) {
     return sendJson(response, 405, { error: "MethodNotAllowed", message: "Unsupported method" });
   }
 
-  const accessToken = request.headers["cf-access-jwt-assertion"];
-  if (typeof accessToken !== "string" || !accessToken.trim()) {
-    return sendJson(response, 401, { error: "Unauthorized", message: "Identity-aware access is required" });
-  }
-
-  let issuer;
-  let audience;
   let apiToken;
   let backendUrl;
-  let jwksUrl;
-  let rateLimitKey;
   try {
-    issuer = requiredEnvironment("ACCESS_ISSUER").replace(/\/+$/, "");
-    audience = requiredEnvironment("ACCESS_AUDIENCE");
     apiToken = requiredEnvironment("BACKEND_API_TOKEN");
     backendUrl = requiredEnvironment("API_BACKEND_URL");
-    jwksUrl = process.env.ACCESS_JWKS_URL?.trim() || `${issuer}/cdn-cgi/access/certs`;
-    validateServiceUrl(issuer, "ACCESS_ISSUER");
-    validateServiceUrl(jwksUrl, "ACCESS_JWKS_URL");
   } catch (error) {
     console.error("API proxy is not configured", error.message);
     return sendJson(response, 503, { error: "ProxyUnavailable", message: "API proxy configuration is incomplete" });
-  }
-
-  try {
-    const { payload } = await jwtVerify(accessToken.trim(), getRemoteJwks(jwksUrl), {
-      issuer,
-      audience,
-      algorithms: allowedAlgorithms,
-      requiredClaims: ["exp", "sub"],
-    });
-    if (typeof payload.sub !== "string" || !payload.sub.trim()) {
-      return sendJson(response, 401, { error: "Unauthorized", message: "Identity-aware access token has no subject" });
-    }
-    rateLimitKey = createHash("sha256").update(payload.sub).digest("hex");
-  } catch (error) {
-    console.warn("Identity-aware access token rejected", { code: error.code || "invalid_token" });
-    return sendJson(response, 401, { error: "Unauthorized", message: "Identity-aware access could not be verified" });
   }
 
   const segments = getPathSegments(request);
@@ -184,7 +137,7 @@ export default async function handler(request, response) {
     const headers = new Headers({
       Authorization: `Bearer ${apiToken}`,
       Accept: "application/json, application/octet-stream",
-      "X-Rate-Limit-Key": rateLimitKey,
+      "X-Rate-Limit-Key": PUBLIC_RATE_LIMIT_KEY,
     });
     const rawRequestId = request.headers["x-request-id"];
     const requestId = typeof rawRequestId === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(rawRequestId)

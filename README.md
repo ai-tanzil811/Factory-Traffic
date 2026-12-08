@@ -9,7 +9,7 @@ There is no PLC or physical controller integration. This repository is not certi
 | Path | Responsibility |
 |---|---|
 | `src/` | Vite operator console, API client, and UI tests |
-| `api/[...path].js` | Vercel API proxy; validates Cloudflare Access JWTs and adds the private API token |
+| `api/[...path].js` | Public Vercel API proxy; adds the private backend API token |
 | `backend/src/domain.js` | Framework-independent signal and junction state machine |
 | `backend/src/app.js` | Fastify routes, request controls, audit writes, and controller simulation worker |
 | `backend/src/database.js` | SQLite startup, versioned schema, and durability settings |
@@ -69,8 +69,7 @@ The supported reference topology is:
 
 ```text
 Operator browser
-  -> Cloudflare Access
-  -> Vercel static Vite UI + authenticated API proxy
+  -> public Vercel static Vite UI + API proxy
   -> private-token Fastify API on Render Free
   -> SQLite database on ephemeral /tmp storage
 ```
@@ -89,24 +88,19 @@ Import the repository with the **repository root** as the project root. Vercel u
 |---|---|
 | `API_BACKEND_URL` | Render API origin, e.g. `https://factory-traffic-api.onrender.com` |
 | `BACKEND_API_TOKEN` | Copy the generated Render `API_TOKEN` value |
-| `ACCESS_ISSUER` | Cloudflare Access team issuer, e.g. `https://<team>.cloudflareaccess.com` |
-| `ACCESS_AUDIENCE` | Audience tag for the Cloudflare Access application |
-| `ACCESS_JWKS_URL` | Optional; defaults to `${ACCESS_ISSUER}/cdn-cgi/access/certs` |
 | `VITE_API_BASE_URL` | `/api` (default) |
 
-Do not use a `VITE_` prefix for the backend token or Access settings; Vite variables are public browser code.
+Keep `BACKEND_API_TOKEN` server-side; never use a `VITE_` prefix for it.
 
-### 3. Enforce operator access
+### 3. Public access and API protection
 
-Create a Cloudflare Access self-hosted application for the production Vercel hostname and allow only the intended operator identities/groups. Ensure requests to `/api/*` pass through Access and include `Cf-Access-Jwt-Assertion`. The Vercel function verifies the JWT issuer, audience, signature, and expiry before forwarding any request. Calls to the API without a valid Access JWT fail closed.
-
-The Fastify API independently requires `API_TOKEN` for every `/api/*` route. The service token is added only by the Vercel function; it is never bundled into browser code. Do not expose the API token in logs, client-side environment variables, or screenshots.
+The Vercel UI and `/api/*` proxy are public, with no user sign-in. Anyone can view and change simulator state, submit events, and use the backup/restore endpoints. The Vercel function adds `BACKEND_API_TOKEN` server-side when forwarding requests; the token is not sent to browser code. This protects the Render origin from direct unauthenticated API calls but does not restrict access through the public Vercel proxy. Do not expose the token in logs, client-side environment variables, or screenshots.
 
 ### 4. Confirm the deployment
 
 1. Verify the API readiness endpoint and Vercel UI load.
-2. Verify an unauthenticated request to the Vercel `/api/junctions` endpoint returns `401`.
-3. Sign in through Cloudflare Access and verify the junction list and health state load.
+2. Verify a request to the public Vercel `/api/junctions` endpoint returns `200`.
+3. Verify the junction list and health state load without signing in.
 4. Create a test junction, submit a test arrival, acknowledge the simulated controller command, and confirm the audit entry is present while the service remains running.
 5. Download backups and store them outside Render. Do not expect state to survive a spin-down, restart, or redeploy on the Free tier.
 
