@@ -3,11 +3,15 @@
   "buildCommand": "pnpm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/[...path].js": {
+    "api/proxy.js": {
       "maxDuration": 10
     }
   },
   "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "/api/proxy?path=:path*"
+    },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"

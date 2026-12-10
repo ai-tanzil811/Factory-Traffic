@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import http from "node:http";
-import handler from "./[...path].js";
+import handler from "./proxy.js";
 
 function createMockResponse() {
   const headers = new Map<string, string>();
@@ -143,6 +143,32 @@ describe("Public Vercel /api/* proxy", () => {
     expect(lastUpstreamRequest.headers?.cookie).toBeUndefined();
     expect(lastUpstreamRequest.headers?.["cf-access-jwt-assertion"]).toBeUndefined();
     expect(lastUpstreamRequest.headers?.["x-rate-limit-key"]).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("forwards nested API and readiness paths through the rewritten proxy function", async () => {
+    const { res, done } = createMockResponse();
+    await handler({
+      method: "GET",
+      url: "/api/proxy?path=junctions%2FJ-1%2Fstate",
+      headers: {},
+      query: { path: "junctions/J-1/state" },
+    }, res);
+    await done;
+
+    expect(res.statusCode).toBe(200);
+    expect(lastUpstreamRequest.url).toBe("/api/junctions/J-1/state");
+
+    const healthResponse = createMockResponse();
+    await handler({
+      method: "GET",
+      url: "/api/proxy?path=health%2Fready",
+      headers: {},
+      query: { path: "health/ready" },
+    }, healthResponse.res);
+    await healthResponse.done;
+
+    expect(healthResponse.res.statusCode).toBe(200);
+    expect(lastUpstreamRequest.url).toBe("/health/ready");
   });
 
   it("sanitizes non-JSON 5xx responses from Render upstream", async () => {
