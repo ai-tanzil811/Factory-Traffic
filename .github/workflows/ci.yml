@@ -26,7 +26,7 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm test
       - run: pnpm run build
-      - run: node --check "api/[...path].js"
+      - run: node --check api/proxy.js
       - run: npm ci --prefix backend
       - run: npm --prefix backend test
       - run: pnpm audit --prod --audit-level high
